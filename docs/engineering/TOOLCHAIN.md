@@ -13,7 +13,7 @@ authority; this records what was chosen and why.
 | git 2.53.0, jq 1.8.1, node 22, actionlint 1.7.9, Python 3.14.4 | Present |
 | Claude Code 2.1.316 | Present; `onFailure` hook option needs ≥ 2.1.295 |
 | bubblewrap | Present |
-| uv 0.13.6 | Installed from the GitHub release, SHA-256 verified. Managed Python 3.14.10 |
+| uv 0.13.8 | Installed from the GitHub release, SHA-256 verified. Managed Python 3.14.10. Affected by GHSA-vjvj-3m3f-fgmm (fixed in 0.13.10): upgrade before installing untrusted distributions |
 | socat | Installed |
 | **Missing** | `make`, `psql`, `shellcheck`, `hadolint`; system Python has no `ensurepip` |
 
@@ -26,7 +26,7 @@ container. Scanners run in CI or through `uv tool`, and are not assumed on the h
 |---|---|---|
 | Python | 3.14 (image 3.14.10) | Security support to 2030-10 |
 | PostgreSQL | 18 (18.6) | Support to 2030-11; on RDS |
-| uv | 0.13.6 | |
+| uv | 0.13.10 | CI pin. First release fixed for GHSA-vjvj-3m3f-fgmm (uv 0.1.29 to 0.13.9 can install different ZIP contents than pip). Archive `uv-x86_64-unknown-linux-gnu.tar.gz`, `sha256:bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c`, checked against the release's `.sha256` file and GitHub's asset digest on 2026-12-12 |
 | FastAPI / Starlette | 0.162.0 / 1.10.0 | |
 | Pydantic, pydantic-settings | 2.14.2, 2.16.2 | |
 | SQLAlchemy | 2.1.6 | Requires Python ≥ 3.11 |
