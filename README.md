@@ -8,7 +8,7 @@ and environment registration, credential issuance and revocation, deployment eve
 deployment history and detail over the JSON API. Not built yet: latest-successful, metrics, the
 dashboard, rate and body limits, a container image and CI.
 
-Run the checks with `scripts/verify.sh` (needs `uv` and Docker). Install the commit hook once with
+Run the checks with `scripts/verify.sh` (needs `uv` and Docker); [CI is proposed in docs/engineering/CI.md](docs/engineering/CI.md). Install the commit hook once with
 `scripts/install_git_hooks.sh`.
 
 Start with [the spec](docs/PROJECT_SPEC.md), [the architecture](docs/ARCHITECTURE.md) and

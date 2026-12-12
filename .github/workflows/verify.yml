@@ -1,0 +1,95 @@
+# Runs scripts/verify.sh, the same gate the owner runs locally, on every pull request and on main.
+# It is the only workflow, holds read access to the repository contents and nothing else, uses no
+# secrets, and never runs on `pull_request_target`, so a pull request's code cannot reach a
+# privileged token. See docs/engineering/CI.md.
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# No permission by default; the job asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The current signing key (ADR-0013). Must equal CURRENT_KEY_FINGERPRINT in scripts/check_history.py;
+  # scripts/test_ci_workflow.py fails if the two differ.
+  SIGNING_KEY_FINGERPRINT: 0C8D2B652F6D7010116DE44AEFF6790D7412A56C
+  # uv is installed from its release archive and checked against this digest (docs/engineering/TOOLCHAIN.md).
+  # 0.13.10 is the first release fixed for GHSA-vjvj-3m3f-fgmm (affects 0.1.29 to 0.13.9);
+  # scripts/test_ci_workflow.py refuses anything older.
+  UV_VERSION: 0.13.10
+  UV_SHA256: bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # The pull request head, not GitHub's synthetic merge commit: that commit is signed by
+      # GitHub, so the history gate would reject it. Full history is needed: the gate checks
+      # every commit and refuses a shallow clone.
+      - name: Check out the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Public key only. It lets Git report `G` for commits signed with it. The retired key is
+      # deliberately absent: ADR-0013 accepts its history as `E` and never lets it sign new work.
+      - name: Trust the owner's signing key for history verification
+        run: |
+          set -euo pipefail
+          imported=$(gpg --batch --with-colons --import-options import-show --import ci/trusted-signing-key.asc 2>/dev/null | awk -F: '$1 == "fpr" {print $10; exit}')
+          test "$imported" = "$SIGNING_KEY_FINGERPRINT"
+          echo "$SIGNING_KEY_FINGERPRINT:6:" | gpg --batch --import-ownertrust
+          git config --global gpg.program gpg
+
+      - name: Install uv
+        run: |
+          set -euo pipefail
+          archive="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$archive"
+          echo "$UV_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/uv"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/uv" --strip-components=1
+          echo "$RUNNER_TEMP/uv" >> "$GITHUB_PATH"
+
+      # The scripts run as `python3 -I`, so the pinned interpreter must be the one named python3.
+      - name: Install the pinned Python
+        run: |
+          set -euo pipefail
+          version=$(cat .python-version)
+          uv python install "$version"
+          bin_dir=$(dirname "$(uv python find --no-project "$version")")
+          "$bin_dir/python3" --version
+          {
+            echo "UV_PYTHON=$version"
+            echo "UV_PYTHON_DOWNLOADS=never"
+            echo "UV_NO_CACHE=1"
+          } >> "$GITHUB_ENV"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+
+      # Every gate, with `uv run --frozen` installing the locked dependencies: the real-PostgreSQL
+      # tests (Testcontainers starts and removes its own container, so no service container is
+      # declared) and the smoke test (its own Compose project, removed on exit). Coverage stays at
+      # the repository's --cov-fail-under=90.
+      - name: Run scripts/verify.sh
+        run: scripts/verify.sh
+
+      # The runner is discarded afterwards; this only makes a failed run leave no container behind
+      # while it is still being inspected.
+      - name: Remove test containers
+        if: always()
+        run: |
+          docker ps --all --quiet --filter label=org.testcontainers=true | xargs --no-run-if-empty docker rm --force --volumes
